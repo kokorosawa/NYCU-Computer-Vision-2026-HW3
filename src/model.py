@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import inspect
-
-from torchvision.models import ResNet50_Weights
-from torchvision.models.detection import maskrcnn_resnet50_fpn
-from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
-from torchvision.models.detection.mask_rcnn import MaskRCNNPredictor
+from torchvision.models import ConvNeXt_Base_Weights, convnext_base
+from torchvision.models.detection import MaskRCNN
+from torchvision.models.detection.backbone_utils import BackboneWithFPN, LastLevelMaxPool
 
 NUM_CELL_CLASSES = 4
 NUM_MODEL_CLASSES = NUM_CELL_CLASSES + 1
+CONVNEXT_BASE_FPN_CHANNELS = [128, 256, 512, 1024]
+CONVNEXT_RETURN_LAYERS = {"1": "0", "3": "1", "5": "2", "7": "3"}
 
 
 def get_instance_segmentation_model(
@@ -19,35 +18,24 @@ def get_instance_segmentation_model(
     max_size: int = 512,
     box_score_thresh: float = 0.05,
 ):
-    """Create a Mask R-CNN model with heads for four cell classes plus background."""
-    kwargs = {
-        "trainable_backbone_layers": trainable_backbone_layers,
-        "min_size": min_size,
-        "max_size": max_size,
-    }
+    """Create a Mask R-CNN model with a ConvNeXt-Base FPN backbone."""
+    convnext = convnext_base(weights=_convnext_base_weights(pretrained_backbone))
+    _set_trainable_convnext_layers(convnext.features, trainable_backbone_layers)
 
-    signature = inspect.signature(maskrcnn_resnet50_fpn)
-    if "weights" in signature.parameters:
-        kwargs["weights"] = None
-    else:
-        kwargs["pretrained"] = False
+    backbone = BackboneWithFPN(
+        convnext.features,
+        return_layers=CONVNEXT_RETURN_LAYERS,
+        in_channels_list=CONVNEXT_BASE_FPN_CHANNELS,
+        out_channels=256,
+        extra_blocks=LastLevelMaxPool(),
+    )
+    backbone.out_channels = 256
 
-    if "weights_backbone" in signature.parameters:
-        kwargs["weights_backbone"] = _resnet50_weights(pretrained_backbone)
-    else:
-        kwargs["pretrained_backbone"] = pretrained_backbone
-
-    model = maskrcnn_resnet50_fpn(**kwargs)
-
-    box_in_features = model.roi_heads.box_predictor.cls_score.in_features
-    model.roi_heads.box_predictor = FastRCNNPredictor(box_in_features, num_classes)
-
-    mask_in_features = model.roi_heads.mask_predictor.conv5_mask.in_channels
-    hidden_layer = model.roi_heads.mask_predictor.conv5_mask.out_channels
-    model.roi_heads.mask_predictor = MaskRCNNPredictor(
-        mask_in_features,
-        hidden_layer,
-        num_classes,
+    model = MaskRCNN(
+        backbone,
+        num_classes=num_classes,
+        min_size=min_size,
+        max_size=max_size,
     )
     model.roi_heads.score_thresh = box_score_thresh
     return model
@@ -60,7 +48,28 @@ def count_parameters(model, trainable_only: bool = True) -> int:
     return sum(param.numel() for param in parameters)
 
 
-def _resnet50_weights(pretrained_backbone: bool):
+def _convnext_base_weights(pretrained_backbone: bool):
     if not pretrained_backbone:
         return None
-    return ResNet50_Weights.DEFAULT
+    return ConvNeXt_Base_Weights.DEFAULT
+
+
+def _set_trainable_convnext_layers(features, trainable_backbone_layers: int) -> None:
+    if not 0 <= trainable_backbone_layers <= 4:
+        raise ValueError("trainable_backbone_layers must be between 0 and 4")
+
+    stage_to_modules = {
+        1: ("0", "1"),
+        2: ("2", "3"),
+        3: ("4", "5"),
+        4: ("6", "7"),
+    }
+    trainable_stage_ids = set(range(4 - trainable_backbone_layers + 1, 5))
+    trainable_module_names = {
+        module_name
+        for stage_id in trainable_stage_ids
+        for module_name in stage_to_modules[stage_id]
+    }
+
+    for name, parameter in features.named_parameters():
+        parameter.requires_grad = name.split(".", maxsplit=1)[0] in trainable_module_names
