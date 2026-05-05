@@ -27,14 +27,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--num-workers", type=int, default=2)
-    parser.add_argument("--lr", type=float, default=0.005)
+    parser.add_argument("--optimizer", choices=("adamw", "sgd"), default="adamw")
+    parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--momentum", type=float, default=0.9)
-    parser.add_argument("--weight-decay", type=float, default=0.0005)
-    parser.add_argument("--scheduler", choices=("step", "cosine", "none"), default="step")
+    parser.add_argument("--weight-decay", type=float, default=0.05)
+    parser.add_argument("--scheduler", choices=("step", "cosine", "none"), default="cosine")
     parser.add_argument("--step-size", type=int, default=8)
     parser.add_argument("--gamma", type=float, default=0.1)
     parser.add_argument("--eta-min", type=float, default=1e-6)
-    parser.add_argument("--warmup-epochs", type=int, default=1)
+    parser.add_argument("--warmup-epochs", type=int, default=3)
     parser.add_argument("--warmup-start-factor", type=float, default=0.1)
     parser.add_argument("--val-ratio", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
@@ -129,12 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     trainable_params = count_parameters(model)
     print(f"trainable parameters: {trainable_params:,}")
 
-    optimizer = torch.optim.SGD(
-        [param for param in model.parameters() if param.requires_grad],
-        lr=args.lr,
-        momentum=args.momentum,
-        weight_decay=args.weight_decay,
-    )
+    optimizer = _build_optimizer(model, args)
     lr_scheduler = _build_lr_scheduler(optimizer, args)
 
     scaler = torch.amp.GradScaler("cuda", enabled=args.amp and device.type == "cuda")
@@ -468,6 +464,24 @@ def _wandb_config(args) -> dict:
     for key, value in vars(args).items():
         config[key] = str(value) if isinstance(value, Path) else value
     return config
+
+
+def _build_optimizer(model, args):
+    parameters = [param for param in model.parameters() if param.requires_grad]
+    if args.optimizer == "adamw":
+        return torch.optim.AdamW(
+            parameters,
+            lr=args.lr,
+            weight_decay=args.weight_decay,
+        )
+    if args.optimizer == "sgd":
+        return torch.optim.SGD(
+            parameters,
+            lr=args.lr,
+            momentum=args.momentum,
+            weight_decay=args.weight_decay,
+        )
+    raise ValueError(f"Unsupported optimizer: {args.optimizer}")
 
 
 def _build_lr_scheduler(optimizer, args):
