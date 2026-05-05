@@ -6,6 +6,7 @@ import numpy as np
 import tifffile
 import torch
 from pycocotools import mask as mask_utils
+from torchvision.ops import batched_nms
 
 from model import NUM_CELL_CLASSES, get_instance_segmentation_model
 
@@ -18,8 +19,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-json", type=Path, default=Path("submission.json"))
     parser.add_argument("--device", default=None)
     parser.add_argument("--num-workers", type=int, default=0)
-    parser.add_argument("--score-thr", type=float, default=0.05)
+    parser.add_argument("--score-thr", type=float, default=0.0)
     parser.add_argument("--mask-thr", type=float, default=0.5)
+    parser.add_argument(
+        "--tta",
+        choices=("none", "hflip", "vflip", "hvflip", "flips"),
+        default="none",
+    )
+    parser.add_argument("--tta-nms-iou", type=float, default=0.5)
     return parser
 
 
@@ -54,7 +61,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise FileNotFoundError(f"Missing test image: {image_path}")
 
             image = _load_image_tensor(image_path).to(device)
-            outputs = model([image])[0]
+            outputs = _predict_with_tta(
+                model,
+                image,
+                tta_mode=args.tta,
+                nms_iou_threshold=args.tta_nms_iou,
+            )
             image_id = int(mapping[image_name]["id"])
             predictions.extend(
                 _build_records_from_output(
@@ -111,6 +123,104 @@ def _to_rgb_uint8(array: np.ndarray) -> np.ndarray:
         array = (array * 255.0).clip(0, 255).astype(np.uint8)
 
     return np.ascontiguousarray(array)
+
+
+def _predict_with_tta(
+    model,
+    image: torch.Tensor,
+    tta_mode: str,
+    nms_iou_threshold: float,
+) -> dict[str, torch.Tensor]:
+    output = model([image])[0]
+    if tta_mode == "none":
+        return output
+
+    outputs = [output]
+    for flip_dims in _tta_flip_dims(tta_mode):
+        flipped_image = torch.flip(image, dims=flip_dims)
+        flipped_output = model([flipped_image])[0]
+        outputs.append(
+            _restore_flip_output(
+                flipped_output,
+                image_height=image.shape[-2],
+                image_width=image.shape[-1],
+                flip_dims=flip_dims,
+            )
+        )
+    return _merge_outputs_with_nms(outputs, nms_iou_threshold)
+
+
+def _tta_flip_dims(tta_mode: str) -> list[tuple[int, ...]]:
+    if tta_mode == "hflip":
+        return [(2,)]
+    if tta_mode == "vflip":
+        return [(1,)]
+    if tta_mode == "hvflip":
+        return [(1, 2)]
+    if tta_mode == "flips":
+        return [(2,), (1,), (1, 2)]
+    raise ValueError(f"Unsupported TTA mode: {tta_mode}")
+
+
+def _restore_horizontal_flip_output(
+    output: dict[str, torch.Tensor],
+    image_width: int,
+) -> dict[str, torch.Tensor]:
+    return _restore_flip_output(
+        output,
+        image_height=0,
+        image_width=image_width,
+        flip_dims=(2,),
+    )
+
+
+def _restore_flip_output(
+    output: dict[str, torch.Tensor],
+    image_height: int,
+    image_width: int,
+    flip_dims: tuple[int, ...],
+) -> dict[str, torch.Tensor]:
+    restored = {key: value.clone() for key, value in output.items()}
+    boxes = restored["boxes"]
+    if boxes.numel() > 0:
+        if 2 in flip_dims:
+            x1 = boxes[:, 0].clone()
+            x2 = boxes[:, 2].clone()
+            boxes[:, 0] = image_width - x2
+            boxes[:, 2] = image_width - x1
+        if 1 in flip_dims:
+            y1 = boxes[:, 1].clone()
+            y2 = boxes[:, 3].clone()
+            boxes[:, 1] = image_height - y2
+            boxes[:, 3] = image_height - y1
+
+    mask_dims = []
+    if 1 in flip_dims:
+        mask_dims.append(-2)
+    if 2 in flip_dims:
+        mask_dims.append(-1)
+    restored["masks"] = torch.flip(restored["masks"], dims=mask_dims)
+    return restored
+
+
+def _merge_outputs_with_nms(
+    outputs: list[dict[str, torch.Tensor]],
+    iou_threshold: float,
+) -> dict[str, torch.Tensor]:
+    merged = {
+        key: torch.cat([output[key] for output in outputs], dim=0)
+        for key in ("boxes", "labels", "scores", "masks")
+    }
+    if merged["boxes"].numel() == 0:
+        return merged
+
+    keep = batched_nms(
+        merged["boxes"],
+        merged["scores"],
+        merged["labels"],
+        iou_threshold,
+    )
+    return {key: value[keep] for key, value in merged.items()}
 
 
 def _build_records_from_output(
