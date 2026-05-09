@@ -1,0 +1,22 @@
+\section{Method}
+\label{sec:method}
+
+\subsection{Data Preprocessing}
+
+The training set contains 209 microscopy samples. I used a deterministic 80/20 split with random seed 42, giving 167 training images and 42 validation images. Each sample directory contains an \texttt{image.tif} file and up to four class mask files, \texttt{class1.tif} to \texttt{class4.tif}. Input images are converted to three-channel RGB tensors and normalized to the range $[0,1]$. Non-8-bit images are min-max scaled before conversion.
+
+For the targets, every non-zero id in a class mask is treated as one instance. If a mask is binary, connected component labeling is used to split touching foreground regions into individual candidate instances. For every instance, I compute its binary mask, bounding box, area, class label, and COCO-style metadata. Images and masks are resized to a fixed $512 \times 512$ training scale for the final model.
+
+The training augmentation pipeline uses random horizontal flip, random vertical flip, random $90^\circ$ rotation, and mild brightness/contrast jitter. These transforms were chosen because microscopy cell morphology is mostly orientation-invariant, while aggressive color changes could distort stain/intensity cues.
+
+\subsection{Model Architecture}
+
+The final model is Mask R-CNN~\cite{he2017mask} implemented with TorchVision~\cite{torchvision}. I replaced the standard ResNet-FPN backbone with an ImageNet-pretrained ConvNeXt-Base backbone~\cite{liu2022convnet}. Feature maps from four ConvNeXt stages are routed into a Feature Pyramid Network~\cite{lin2017feature}, producing 256-channel multi-scale features for the detection heads.
+
+The model has five output classes: one background class and four cell classes. The Region Proposal Network predicts candidate object regions from the pyramid features. The ROI box head classifies each proposal and refines its bounding box, while the ROI mask head predicts a binary mask for each foreground proposal. During inference, predictions are filtered by class id and encoded with run-length encoding for COCO-style submission.
+
+\subsection{Training Details}
+
+The final run used AdamW, learning rate $1\times10^{-4}$, weight decay 0.05, batch size 10, and 200 epochs. I used a cosine learning-rate schedule with three warmup epochs and minimum learning rate $1\times10^{-6}$. The last three ConvNeXt stages were trainable, while the early stages were frozen to preserve generic visual features and reduce overfitting. Checkpoints were selected by validation mask AP rather than validation loss, because the grading target is segmentation quality.
+
+For validation, predictions are converted into COCO segmentation records and evaluated with COCO mask AP~\cite{lin2014microsoft}. I used a detection score threshold of 0.05 and mask threshold of 0.5 for validation.

@@ -1,0 +1,40 @@
+\section{Results}
+\label{sec:results}
+
+Table~\ref{tab:main-results} summarizes the final model and the main baselines available from my checkpoints. The best validation result is obtained by Mask R-CNN with the ConvNeXt-Base FPN backbone and AdamW optimization. Its best validation mask AP is 0.3035, with AP50 of 0.4922 and AP75 of 0.3313 at the end of training.
+
+\begin{table}
+\centering
+\caption{Validation results from saved checkpoints. Mask AP is the checkpoint-selection metric.}
+\label{tab:main-results}
+\begin{tabular}{lccc}
+\toprule
+Model / run & Input & Best mask AP & Best val. loss \\
+\midrule
+ResNet50-FPN-v2 & 512 & 0.2458 & 1.2650 \\
+ConvNeXt-Base FPN, SGD & 512 & 0.2134 & 1.4635 \\
+ConvNeXt-Base FPN, AdamW & 512 & \textbf{0.3035} & \textbf{1.0902} \\
+ConvNeXt-Base FPN & 640 & 0.2484 & 1.2640 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:other-curves} shows the validation behavior of the baseline and alternative runs, and Figure~\ref{fig:convnext-adamw-curves} shows the final ConvNeXt-Base FPN run trained with AdamW. These curves support the checkpoint-based observation in Table~\ref{tab:main-results}: the best model is not necessarily the final epoch, so validation mask AP is a better selection signal than training loss alone.
+
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{asset/other_curve.png}
+\caption{Training and validation curves for baseline and alternative experiments.}
+\label{fig:other-curves}
+\end{figure}
+
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{asset/convnext_base_adamw.png}
+\caption{Training and validation curves for the final ConvNeXt-Base FPN model with AdamW.}
+\label{fig:convnext-adamw-curves}
+\end{figure}
+
+The final ConvNeXt-Base AdamW run continued improving until around epoch 116, where the best validation mask AP checkpoint was saved. After that point, training loss kept decreasing, but validation AP fluctuated around 0.29--0.30. This suggests mild overfitting or a mismatch between the detection loss and the AP metric. Therefore, selecting the best checkpoint by mask AP was more reliable than using the last epoch.
+
+Qualitatively, the model tends to produce high-confidence masks for compact cells and can separate many nearby instances. The more difficult cases are dense clusters and ambiguous class boundaries, where small localization errors affect both the box and mask AP. The gap between AP50 and the stricter AP75 also indicates that coarse detection is easier than precise mask alignment.

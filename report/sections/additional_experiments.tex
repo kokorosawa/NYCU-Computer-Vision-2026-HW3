@@ -1,0 +1,20 @@
+\section{Additional Experiments}
+\label{sec:additional-experiments}
+
+\subsection{Backbone Replacement}
+
+My main additional experiment was replacing the conventional ResNet50-FPN-v2 backbone with ConvNeXt-Base plus FPN. The hypothesis was that ConvNeXt's modern convolutional blocks would provide stronger local texture and shape features for microscopy images while still keeping the inductive bias of convolution. This change is architectural rather than only a hyperparameter adjustment.
+
+The result supports the hypothesis when ConvNeXt is trained with AdamW: validation mask AP improves from 0.2458 for ResNet50-FPN-v2 to 0.3035 for ConvNeXt-Base FPN. However, ConvNeXt with the SGD-style setting only reached 0.2134 AP, so the stronger backbone alone was not sufficient. The implication is that the larger backbone is useful but more sensitive to optimization and regularization.
+
+\subsection{Changing SGD to AdamW}
+
+After observing that the ConvNeXt-Base FPN model was difficult to optimize with the SGD-style setting, I changed the optimizer to AdamW. The hypothesis was that adaptive per-parameter updates and decoupled weight decay would stabilize training for the larger ConvNeXt backbone, especially because only part of the backbone was fine-tuned while the detection and mask heads were trained from scratch.
+
+This change improved validation mask AP from 0.2134 to 0.3035 and reduced the best validation loss from 1.4635 to 1.0902. The result indicates that the architecture had enough capacity, but SGD did not find as good a solution under the same training budget. AdamW also made checkpoint selection by mask AP more meaningful: the best checkpoint achieved stronger AP even though later epochs continued to reduce training loss.
+
+\subsection{Larger Input Resolution}
+
+I also tested a $640 \times 640$ input size with the ConvNeXt-Base FPN model. The hypothesis was that preserving more spatial detail would improve mask boundaries for small cells. In practice, the run reached 0.2484 validation mask AP, below the best $512 \times 512$ ConvNeXt-AdamW model. A likely reason is that the larger input increased memory pressure and changed the effective batch/optimization behavior, while the objects were already sufficiently visible at 512 pixels.
+
+These experiments suggest that future improvements should focus less on simply increasing resolution and more on instance separation, such as boundary-aware mask losses, better proposal sampling for dense clusters, or post-processing that merges duplicate predictions without suppressing adjacent cells.

@@ -1,0 +1,38 @@
+\documentclass[runningheads]{llncs}
+
+% Official ECCV 2026 package. Use the final style for the homework report.
+\usepackage{eccv}
+\usepackage{eccvabbrv}
+
+\input{packages.tex}
+
+% Hyperref should be loaded after most packages, as in the ECCV 2026 template.
+\usepackage{hyperref}
+
+\input{settings.tex}
+
+\begin{document}
+
+\title{\reporttitle}
+\titlerunning{\reporttitlerunning}
+
+\author{\reportauthor}
+\authorrunning{\reportauthorrunning}
+\institute{\reportinstitute}
+
+\maketitle
+
+\begin{abstract}
+This report describes an instance segmentation system for microscopy cell images. The model combines Mask R-CNN, ConvNeXt-Base features initialized from ImageNet weights, and a Feature Pyramid Network. Training targets are built from per-class TIFF masks by extracting connected components and converting them into boxes, labels, and binary instance masks. The final model is trained with geometric and mild photometric augmentation, AdamW optimization, and checkpoint selection by validation mask AP. On the held-out validation split, the best saved checkpoint reaches 0.3035 mask AP, outperforming the available ResNet50-FPN-v2 and non-AdamW ConvNeXt baselines.
+\keywords{Instance segmentation \and Mask R-CNN \and ConvNeXt \and Cell microscopy}
+\end{abstract}
+
+\input{sections/introduction.tex}
+\input{sections/method.tex}
+\input{sections/results.tex}
+\input{sections/additional_experiments.tex}
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}

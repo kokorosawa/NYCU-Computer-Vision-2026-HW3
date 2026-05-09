@@ -46,6 +46,19 @@ dist/
 build/
 *.egg-info/
 
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc
+*.lof
+*.lot
+missfont.log
+
 # Local dataset artifacts (large files)
 hw3-data-release.tar
 train/

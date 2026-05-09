@@ -1,0 +1,6 @@
+\section{Introduction}
+\label{sec:introduction}
+
+The task is cell instance segmentation on microscopy images. Each input image may contain many overlapping or densely packed cells from four foreground classes, and the required output is a set of instance masks with class labels and confidence scores. I formulate the problem as instance segmentation instead of semantic segmentation because the submission format needs a separate mask for every detected object.
+
+The core idea of my method is to use a Mask R-CNN detector with a stronger convolutional backbone and a feature pyramid. Mask R-CNN naturally decomposes the task into object proposal generation, box classification/regression, and per-instance mask prediction. The feature pyramid helps detect cells at different scales, while ImageNet-pretrained backbone features reduce the amount of task-specific data needed for stable training.
